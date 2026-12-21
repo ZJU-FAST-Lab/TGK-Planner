@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Headless TGK-Planner simulation for the OSRR replication: the nodes and parameters of the upstream
+     simulator.launch and planning.launch (+ server.launch) without RViz, odom_visualization and the
+     depth renderer (not used with occ_map/use_global_map=true). Arguments expose the values the
+     benchmark changes: obstacle numbers, velocity/acceleration limits and the front-end time budget. -->
+<launch>
+  <arg name="odom_topic" value="/visual_slam/odom" />
+  <arg name="depth_topic" value="/pcl_render_node/depth" />
+  <arg name="global_env_pcd2_topic" value="/random_forest/all_map" />
+  <arg name="map_size_x" value="40.0" />
+  <arg name="map_size_y" value="40.0" />
+  <arg name="map_size_z" value="5" />
+  <arg name="origin_x" value=" -20.0" />
+  <arg name="origin_y" value=" -20.0" />
+  <arg name="origin_z" value=" -1" />
+  <arg name="resolution" value="0.1" />
+  <arg name="init_x" value="-19.0"/>
+  <arg name="init_y" value="-19.0"/>
+  <arg name="init_z" value="1.0"/>
+  <arg name="vel_limit" default="7.0" />
+  <arg name="acc_limit" default="5.0" />
+  <arg name="replan_time" default="0.02" />
+  <arg name="obs_num" default="450" />
+  <arg name="circle_num" default="100" />
+
+  <!-- map generation -->
+  <node pkg="map_generator" name ="random_forest" type ="random_forest" output = "screen">    
+    <remap from="~odometry"   to="$(arg odom_topic)"/>    
+    <param name="init_state_x"   value="$(arg init_x)"/>
+    <param name="init_state_y"   value="$(arg init_y)"/>
+    <param name="map/x_size"     value="$(arg map_size_x)" />
+    <param name="map/y_size"     value="$(arg map_size_y)" />
+    <param name="map/z_size"     value="$(arg map_size_z)" />
+    <param name="map/obs_num"    value="$(arg obs_num)"/>    
+    <param name="map/circle_num"    value="$(arg circle_num)"/>   
+    <param name="map/resolution" value="0.1"/>        
+    <param name="ObstacleShape/lower_rad" value="0.5"/>
+    <param name="ObstacleShape/upper_rad" value="1.0"/>
+    <param name="ObstacleShape/lower_hei" value="2"/>
+    <param name="ObstacleShape/upper_hei" value="4"/>        
+    <param name="CircleShape/lower_circle_rad" value="0.6"/>        
+    <param name="CircleShape/upper_circle_rad" value="1.5"/>        
+    <param name="sensing/rate"   value="1.0"/>        
+  </node>
+	
+  <node pkg="so3_quadrotor_simulator" type="quadrotor_simulator_so3" name="quadrotor_simulator_so3" output="screen">
+        <param name="rate/odom" value="200.0"/>
+        <param name="simulator/init_state_x" value="$(arg init_x)"/>
+        <param name="simulator/init_state_y" value="$(arg init_y)"/>
+        <param name="simulator/init_state_z" value="$(arg init_z)"/>
+
+        <remap from="~odom" to="/visual_slam/odom"/>
+        <remap from="~cmd" to="so3_cmd"/>
+        <remap from="~force_disturbance" to="force_disturbance"/>    
+        <remap from="~moment_disturbance" to="moment_disturbance"/>        
+  </node>
+	
+  <node pkg="nodelet" type="nodelet" args="standalone so3_control/SO3ControlNodelet" name="so3_control" required="true" output="screen">
+        <remap from="~odom" to="/visual_slam/odom"/>
+        <remap from="~position_cmd" to="/planning/pos_cmd"/>
+        <remap from="~motors" to="motors"/>
+        <remap from="~corrections" to="corrections"/>
+        <remap from="~so3_cmd" to="so3_cmd"/>
+        <rosparam file="$(find so3_control)/config/gains_hummingbird.yaml"/>
+        <rosparam file="$(find so3_control)/config/corrections_hummingbird.yaml"/>
+        <param name="mass" value="0.98"/>
+        <param name="use_angle_corrections " value="false"/>
+        <param name="use_external_yaw "      value="false"/>
+        <param name="gains/rot/z" value="1.0"/>    
+        <param name="gains/ang/z" value="0.1"/>        
+  </node>
+ 
+  <node pkg="state_machine" type="state_machine_node" name="state_machine_node" output="screen"> 
+    <remap from="/global_cloud" to="$(arg global_env_pcd2_topic)"/>
+    <remap from="/odom_topic" to="$(arg odom_topic)"/>
+    <remap from="/depth_topic" to="$(arg depth_topic)" />
+    
+    <param name="occ_map/origin_x" value="$(arg origin_x)" type="double"/>
+    <param name="occ_map/origin_y" value="$(arg origin_y)" type="double"/>
+    <param name="occ_map/origin_z" value="$(arg origin_z)" type="double"/>
+    <param name="occ_map/map_size_x" value="$(arg map_size_x)" type="double"/>
+    <param name="occ_map/map_size_y" value="$(arg map_size_y)" type="double"/>
+    <param name="occ_map/map_size_z" value="$(arg map_size_z)" type="double"/>
+    <param name="occ_map/local_radius_x"  value="6" /> 
+    <param name="occ_map/local_radius_y"  value="6" /> 
+    <param name="occ_map/local_radius_z"  value="3" /> 
+    <param name="occ_map/resolution" value="$(arg resolution)" type="double"/>
+    <param name="occ_map/show_raw_depth" value="true" type="bool"/>
+    <param name="occ_map/show_filter_proj_depth" value="true" type="bool"/>
+		<param name="occ_map/depth_scale" value="1000.0"/>
+		<param name="occ_map/depth_filter_maxdist"   value="6.0"/>
+    <param name="occ_map/depth_filter_mindist"   value="0.1"/>
+		<param name="occ_map/depth_filter_margin"    value="1"/>
+    <param name="occ_map/skip_pixel" value="2"/>
+
+    <!-- use when mapping frequency is high (>= 30Hz) -->
+    <param name="occ_map/use_shift_filter" value="false" type="bool"/>
+    <param name="occ_map/depth_filter_tolerance" value="0.2"/>
+    
+    <param name="occ_map/cx" value="257.296"/>
+    <param name="occ_map/cy" value="236.743"/>
+    <param name="occ_map/fx" value="385.754"/>
+    <param name="occ_map/fy" value="385.754"/>
+    <param name="occ_map/rows" value="480"/>
+    <param name="occ_map/cols" value="640"/>
+
+    <param name="occ_map/prob_hit_log"  value="1.2"/>
+    <param name="occ_map/prob_miss_log" value="-0.30"/>
+    <param name="occ_map/clamp_min_log"  value="-1.0"/>
+    <param name="occ_map/clamp_max_log"  value="2.0"/>
+    <param name="occ_map/min_occupancy_log"  value="1.39"/>
+    <param name="occ_map/min_ray_length" value="0.1"/>
+    <param name="occ_map/max_ray_length" value="6.0"/>
+    <param name="occ_map/use_global_map" value="true" type="bool"/>
+
+    <param name="pos_checker/hrz_safe_radius" value="0.2"/>
+    <param name="pos_checker/vtc_safe_radius" value="0.2"/>
+    <param name="pos_checker/copter_diag_len" value="0.4"/>
+    <param name="pos_checker/dt" value="0.015"/>
+    <param name="pos_checker/inflate" value="true"/>
+  
+    <!-- kinorrt* params --> 
+    <param name="krrt/rho" value="0.01" type="double"/> <!-- the quadratic matrix R of u'Ru -->
+    <param name="krrt/vel_limit" value="$(arg vel_limit)" type="double" />
+    <param name="krrt/acc_limit" value="$(arg acc_limit)" type="double" />
+    <param name="krrt/tree_node_nums" value="5000" type="int" />
+    <param name="krrt/orphan_nums" value="1500" type="int" />
+    <param name="krrt/debug_vis" value="false" type="bool" />
+    <param name="krrt/radius_cost_between_two_states" value="4" type="double" /> <!-- cost tolerance -->
+    <param name="krrt/allow_orphan" value="false" type="bool" />
+    <param name="krrt/allow_close_goal" value="true" type="bool" />
+    <param name="krrt/stop_after_first_traj_found" value="false" type="bool" />
+    <param name="krrt/rewire" value="true" type="bool" />
+
+    <param name="sampler/vel_mag_mean" value="4.0" type="double" />
+    <param name="sampler/pos_hrz_var" value="1.0" type="double" />
+    <param name="sampler/pos_vtc_var" value="0.2" type="double" />
+    <param name="sampler/vel_mag_var" value="0.7" type="double" />
+    <param name="sampler/vel_dir_var" value="0.2" type="double" />
+    <param name="sampler/resolution" value="$(arg resolution)" type="double" />
+
+    <param name="optimization/vel_limit" value="$(arg vel_limit)" type="double" />
+    <param name="optimization/acc_limit" value="$(arg acc_limit)" type="double" />
+    
+    <!-- fsm params --> 
+    <param name="fsm/use_optimization" value="true" type="bool"/>
+    <param name="fsm/replan" value="true" type="bool"/>
+    <param name="fsm/replan_time" value="$(arg replan_time)" type="double"/>
+    <param name="fsm/allow_track_err_replan" value="false" type="bool"/>
+    <param name="fsm/e_stop_time_margin" value="0.5" type="double"/>
+    <param name="fsm/replan_check_duration" value="3.0" type="double"/>
+    <param name="fsm/bidirection" value="false" type="bool" />
+    
+  </node>
+
+  <node pkg="state_machine" type="traj_server_node" name="traj_server_node" output="screen">
+    <remap from="/curr_state_sub_topic" to="/visual_slam/odom" />
+    <remap from="/position_cmd" to="planning/pos_cmd"/>
+  </node>
+</launch>
